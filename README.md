@@ -1,47 +1,40 @@
 # SYSOP1 DNS Portal
 
-The SYSOP1 DNS Portal automates local DNS registration for Apache name-based virtual hosting exercises. Students submit a domain name and their web server IP address. The portal checks the naming convention, IAM and assigned IP address before registering the exact DNS entry in Pi-hole. Teachers manage DNS records directly through the Pi-hole web interface.
+The SYSOP1 DNS Portal automates local DNS registration for Apache name-based virtual hosting exercises.
+
+Students submit a domain name and the IPv4 address of their web server. The portal validates the domain naming convention, IAM and assigned IP address before automatically registering the DNS entry in Pi-hole.
+
+Teachers manage registered DNS entries directly through the Pi-hole web interface.
+
+## Requirements
+
+- Ubuntu Server
+- Pi-hole v6 installed on the same server
+- Internet access for installation
 
 ## Installation
 
-Requires Ubuntu Server with Pi-hole v6 on the same machine and internet access for Python dependencies.
-
-Clone the GitHub repository (replace `YOUR-USERNAME/sysop1-dns` with the actual repository owner and name):
-
 ```bash
+cd ~
 sudo apt install -y git
 sudo git clone https://github.com/nelcae96/SYSOP1_DNS_PORTAL.git /opt/sysop1-dns
 cd /opt/sysop1-dns
 sudo bash install.sh
 ```
 
-Alternatively, install or update using the packaged ZIP:
+When prompted for the Pi-hole web interface password, enter the password you normally use to log into Pi-hole (with two-factor authentication disabled).
 
-```bash
-sudo unzip -o sysop1-dns-portal.zip -d /opt
-cd /opt/sysop1-dns
-sudo bash install.sh
-```
+Password input is hidden. If the password is incorrect, the installer asks again. Press `Ctrl+C` to cancel.
 
-When prompted for `Pi-hole web interface password:`, enter the password you normally use to log into Pi-hole (with two-factor authentication disabled). The portal needs it to register DNS entries. Input is hidden. If the password is incorrect, the installer asks again. Press Ctrl+C to cancel.
+## Student Assignments
 
-## Update
-
-For an installation cloned from GitHub:
-
-```bash
-cd /opt/sysop1-dns
-sudo git pull --ff-only
-sudo bash install.sh
-```
-
-For an installation from ZIP, use the ZIP installation commands above with the new release. Updates retain the student list and reuse the saved password if it is still valid.
-
-## Student assignments
+Edit the student assignment file:
 
 ```bash
 sudo nano /opt/sysop1-dns/students.csv
 ```
+
+Example:
 
 ```csv
 iam,ip_address
@@ -49,17 +42,30 @@ abcde123,192.168.10.21
 fghij456,192.168.10.22
 ```
 
-Use the actual IAM and IP assignments. The file is created by the installer. No restart is required after editing. Never commit student assignments or Pi-hole credentials to GitHub.
+Replace the example values with the actual student IAMs and assigned web server IP addresses.
+
+The file is automatically created during installation. No service restart is required after editing.
+
+Never upload student assignments or Pi-hole credentials to GitHub.
 
 ## Usage
 
-Open `http://<server-ip>:8080/`.
+Access the student portal at:
 
-Example: `www.steam-abcde123.lu` → `192.168.10.21`.
+`http://<server-ip>:8080/`
 
-Manage registered entries in the Pi-hole GUI under Local DNS Records.
+Students enter their domain name and the IPv4 address of their web server.
 
-## Student messages
+Example:
+
+- Domain name: `www.steam-abcde123.lu`
+- IP address: `192.168.10.21`
+
+Multiple subdomains and different domain extensions are allowed. Each DNS entry must be submitted individually.
+
+Registered DNS entries can be viewed, edited and deleted through the Pi-hole web interface under **Local DNS Records**.
+
+## Student Messages
 
 | Situation | Message |
 |---|---|
@@ -69,41 +75,62 @@ Manage registered entries in the Pi-hole GUI under Local DNS Records.
 | Invalid IP address | Invalid IPv4 address. Please enter the IPv4 address of your Apache web server. |
 | Incorrect IP assignment | The IP address does not match your assigned web server. Please verify your web server's IP address. |
 | Domain already registered | This domain name is already registered. |
-| Domain registered with a different IP | This domain name is already registered with a different IP address. Please contact your teacher. |
+| Domain registered with a different IP address | This domain name is already registered with a different IP address. Please contact your teacher. |
 | Missing input | Please enter a domain name and an IP address. |
 | Too many requests | Too many requests. Please wait a moment before trying again. |
 | Registration failure | DNS registration failed. Please contact your teacher. |
 | Invalid request | Invalid request. |
 
-Both fields retain their values after an error and are cleared after successful registration.
+Input fields retain their values after an unsuccessful submission and are cleared after successful registration.
 
-## Clear all local DNS records
+## Clear All Local DNS Records
+
+Stop the portal and display the existing local DNS records:
 
 ```bash
-# Stop the student portal
 sudo systemctl stop sysop1-dns
-
-# Display existing local DNS records
 sudo pihole-FTL --config dns.hosts
 ```
 
-**Warning:** The next command deletes all configured local host records, including manually added entries. Back up Pi-hole first. CNAME records are not deleted.
+**Warning:** The following command deletes all configured local DNS host records, including manually added entries. Back up Pi-hole before proceeding. CNAME records are not affected.
 
 ```bash
-# Delete all local DNS host records
 sudo pihole-FTL --config dns.hosts '[]'
+```
 
-# Restart the student portal
+Start the portal again:
+
+```bash
 sudo systemctl start sysop1-dns
 ```
 
+Student assignments remain unchanged.
+
+## Update
+
+```bash
+cd /opt/sysop1-dns
+sudo git pull --ff-only
+sudo bash install.sh
+```
+
+Updates preserve student assignments, existing DNS records and the stored Pi-hole password if it is still valid.
+
 ## Uninstall
 
-Back up the student list if needed, then uninstall:
+Back up the student assignment file if needed:
 
 ```bash
 sudo cp /opt/sysop1-dns/students.csv ~/students-backup.csv
+```
+
+Uninstall the portal:
+
+```bash
+cd ~
 sudo bash /opt/sysop1-dns/uninstall.sh
 ```
 
-Removes the portal, service, student list and API credentials. Pi-hole and DNS records are retained.
+The uninstaller removes the portal, systemd service, student assignments and stored Pi-hole credentials.
+
+Pi-hole and existing DNS records remain unaffected.
