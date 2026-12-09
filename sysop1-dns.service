@@ -1,0 +1,16 @@
+[Unit]
+Description=SYSOP1 student DNS portal
+After=network.target pihole-FTL.service
+[Service]
+User=sysopdns
+Group=sysopdns
+WorkingDirectory=/opt/sysop1-dns
+ExecStart=/opt/sysop1-dns/venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 1 --threads 4 --timeout 120 portal:app
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+[Install]
+WantedBy=multi-user.target

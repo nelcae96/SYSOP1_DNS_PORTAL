@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SYSOP1 – DNS Registration</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='form.js') }}" defer></script>
+</head>
+<body>
+    <main class="panel">
+        <header>
+            <p class="course">SYSOP1</p>
+            <h1>DNS Registration</h1>
+        </header>
+        <form method="post" autocomplete="off" novalidate>
+            <div class="field">
+                <label for="domain">Domain name</label>
+                <input type="text" id="domain" name="domain" value="{{ domain }}"
+                       autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
+                       {% if 'domain' in fields %}aria-invalid="true" aria-describedby="feedback"{% endif %}>
+            </div>
+            <div class="field">
+                <label for="ip">IP address</label>
+                <input type="text" id="ip" name="ip" value="{{ ip }}"
+                       autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
+                       {% if 'ip' in fields %}aria-invalid="true" aria-describedby="feedback"{% endif %}>
+            </div>
+            <button type="submit">Submit</button>
+        </form>
+        {% if message %}
+        <div id="feedback" class="feedback {{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">
+            {% if kind == 'success' %}
+            <p class="feedback-title">{{ message }}</p>
+            <p>{{ success_detail }}</p>
+            {% else %}
+            <p>{{ message }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+    </main>
+</body>
+</html>

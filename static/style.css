@@ -1,0 +1,92 @@
+:root {
+    color-scheme: light;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #172033;
+    background: #f3f5f8;
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 32px 20px;
+}
+.panel {
+    width: 100%;
+    max-width: 460px;
+    background: #fff;
+    border: 1px solid #dfe4eb;
+    border-radius: 12px;
+    padding: 36px;
+    box-shadow: 0 4px 20px rgb(22 34 52 / 5%);
+}
+header { margin-bottom: 30px; }
+.course {
+    margin: 0 0 8px;
+    color: #526179;
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: .07em;
+}
+h1 {
+    margin: 0;
+    font-size: 27px;
+    line-height: 1.2;
+    font-weight: 650;
+    letter-spacing: -.025em;
+}
+form { display: grid; gap: 20px; }
+.field { display: grid; gap: 8px; }
+label { font-size: 14px; font-weight: 550; }
+input, button { font: inherit; }
+input {
+    width: 100%;
+    min-width: 0;
+    height: 46px;
+    padding: 10px 12px;
+    border: 1px solid #b9c3d0;
+    border-radius: 7px;
+    background: #fff;
+    color: #172033;
+    font-size: 16px;
+}
+input:focus { outline: 2px solid #2c63ca; outline-offset: 2px; border-color: #2c63ca; }
+input[aria-invalid="true"] { border-color: #b42318; background: #fffafa; }
+input[aria-invalid="true"]:focus { outline-color: #b42318; }
+button {
+    margin-top: 4px;
+    min-height: 46px;
+    padding: 10px 20px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: #2456b8;
+    color: white;
+    font-weight: 600;
+    font-size: 15px;
+    cursor: pointer;
+}
+button:hover:not(:disabled) { background: #1c4496; }
+button:focus-visible { outline: 2px solid #2456b8; outline-offset: 3px; }
+button:disabled { opacity: .7; cursor: wait; }
+.feedback {
+    margin-top: 22px;
+    padding: 14px 15px;
+    border: 1px solid;
+    border-radius: 7px;
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+.feedback p { margin: 0; }
+.feedback p + p { margin-top: 5px; }
+.feedback-title { font-weight: 650; }
+.error { background: #fff4f2; border-color: #f0c4bd; color: #922b22; }
+.success { background: #eef8f1; border-color: #b8ddc4; color: #215b36; }
+@media (max-width: 480px) {
+    body { padding: 20px 14px; }
+    .panel { padding: 26px 22px; }
+    h1 { font-size: 25px; }
+}
