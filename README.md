@@ -10,7 +10,7 @@ Clone the GitHub repository (replace `YOUR-USERNAME/sysop1-dns` with the actual 
 
 ```bash
 sudo apt install -y git
-sudo git clone https://github.com/YOUR-USERNAME/sysop1-dns.git /opt/sysop1-dns
+sudo git clone https://github.com/nelcae96/SYSOP1_DNS_PORTAL.git /opt/sysop1-dns
 cd /opt/sysop1-dns
 sudo bash install.sh
 ```
