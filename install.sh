@@ -102,7 +102,7 @@ if [[ ! -f /opt/sysop1-dns/students.csv ]]; then
     install -o root -g sysopdns -m 640 /etc/sysop1-dns/students.csv /opt/sysop1-dns/students.csv
     echo 'Existing student assignments migrated from /etc/sysop1-dns/students.csv (old file retained as backup).'
   else
-    printf 'iam,ip_address\n' > /opt/sysop1-dns/students.csv
+    printf 'iam,ip_start,ip_end\n' > /opt/sysop1-dns/students.csv
   fi
 fi
 chown root:sysopdns /opt/sysop1-dns/students.csv

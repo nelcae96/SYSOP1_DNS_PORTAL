@@ -4,7 +4,7 @@ The SYSOP1 DNS Portal automates local DNS registration for Apache name-based vir
 
 Students submit a domain name and the IPv4 address of their web server. The portal validates the domain naming convention, IAM and assigned IP address before automatically registering the DNS entry in Pi-hole.
 
-Teachers manage registered DNS entries directly through the Pi-hole web interface.
+Students can view, edit and delete their own entries. Teachers can manage all records directly in Pi-hole.
 
 ## Requirements
 
@@ -37,12 +37,14 @@ sudo nano /opt/sysop1-dns/students.csv
 Example:
 
 ```csv
-iam,ip_address
-abcde123,192.168.10.21
-fghij456,192.168.10.22
+iam,ip_start,ip_end
+abcde123,192.168.10.21,192.168.10.23
+fghij456,192.168.10.24,192.168.10.26
 ```
 
-Replace the example values with the actual student IAMs and assigned web server IP addresses.
+Assign one inclusive IPv4 range per IAM. For a single address, use the same start and end. Invalid or overlapping ranges and duplicate IAMs block access until corrected.
+
+Existing `iam,ip_address` files work as single-address ranges. To expand them, update the header and every row together.
 
 The file is automatically created during installation. No service restart is required after editing.
 
@@ -54,7 +56,9 @@ Access the student portal at:
 
 `http://<server-ip>:8080/`
 
-Students enter their domain name and the IPv4 address of their web server.
+Students open the portal from a machine in their assigned range. Their web server can use any address in that range.
+
+The portal identifies students by the direct connection's source IP. Use a network that prevents students from taking each other's addresses. A proxy or NAT can hide the original address. Forwarded IP headers are ignored.
 
 Example:
 
@@ -63,7 +67,9 @@ Example:
 
 Multiple subdomains and different domain extensions are allowed. Each DNS entry must be submitted individually.
 
-Registered DNS entries can be viewed, edited and deleted through the Pi-hole web interface under **Local DNS Records**.
+**Your DNS entries** lists single-name IPv4 records matching both the student's IAM and range, including teacher-created entries. Students can change either or both fields or confirm deletion. Refreshing the page reflects changes in Pi-hole.
+
+Teachers manage CNAMEs, multi-name records and other entries in Pi-hole under **Local DNS Records**.
 
 ## Student Messages
 

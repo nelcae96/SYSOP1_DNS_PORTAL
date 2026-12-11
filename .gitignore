@@ -1,0 +1,5 @@
+students.csv
+config.json
+venv/
+.venv/
+__pycache__/

@@ -11,9 +11,19 @@
     <main class="panel">
         <header>
             <p class="course">SYSOP1</p>
-            <h1>DNS Registration</h1>
+            <h1>{{ {'edit': 'Edit DNS entry', 'confirm': 'Delete DNS entry'}.get(mode, 'DNS Registration') }}</h1>
         </header>
+        {% if blocked %}
+        <div class="feedback error" role="alert">{{ blocked }}</div>
+        {% else %}
         <form method="post" autocomplete="off" novalidate>
+            {% if mode != 'register' %}
+            <input type="hidden" name="original" value="{{ original }}">
+            {% endif %}
+            {% if mode == 'confirm' %}
+            <p>Delete <strong>{{ domain }}</strong> ({{ ip }})?</p>
+            <button type="submit" class="danger" name="action" value="delete">Confirm deletion</button>
+            {% else %}
             <div class="field">
                 <label for="domain">Domain name</label>
                 <input type="text" id="domain" name="domain" value="{{ domain }}"
@@ -26,17 +36,42 @@
                        autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
                        {% if 'ip' in fields %}aria-invalid="true" aria-describedby="feedback"{% endif %}>
             </div>
+            {% if mode == 'edit' %}
+            <button type="submit" name="action" value="save">Save changes</button>
+            {% else %}
             <button type="submit">Submit</button>
+            {% endif %}
+            {% endif %}
+            {% if mode != 'register' %}<a href="/">Cancel</a>{% endif %}
         </form>
         {% if message %}
         <div id="feedback" class="feedback {{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">
             {% if kind == 'success' %}
             <p class="feedback-title">{{ message }}</p>
-            <p>{{ success_detail }}</p>
+            {% if success_detail %}<p>{{ success_detail }}</p>{% endif %}
             {% else %}
             <p>{{ message }}</p>
             {% endif %}
         </div>
+        {% endif %}
+        {% if mode == 'register' %}
+        <section>
+            <h2>Your DNS entries</h2>
+            {% for record, (name, address) in entries.items() %}
+            <form method="post" class="entry">
+                <input type="hidden" name="original" value="{{ record }}">
+                <strong>{{ name }}</strong>
+                <span>{{ address }}</span>
+                <div class="actions">
+                    <button name="action" value="edit" aria-label="Edit {{ name }}">Edit</button>
+                    <button name="action" value="confirm" class="danger" aria-label="Delete {{ name }}">Delete</button>
+                </div>
+            </form>
+            {% else %}
+            {% if not message or kind == 'success' %}<p>No DNS entries yet.</p>{% endif %}
+            {% endfor %}
+        </section>
+        {% endif %}
         {% endif %}
     </main>
 </body>

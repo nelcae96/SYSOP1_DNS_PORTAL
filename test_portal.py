@@ -12,7 +12,8 @@ class FakePi:
     def __enter__(self): return self
     def __exit__(self,*args): pass
     def hosts(self): return self.entries[:]
-    def conflicts(self,d): return [r for r in self.entries if d in r.split()[1:]]
+    def config(self, key): return self.aliases
+    def remove(self, record): self.entries.remove(record)
     def add(self,r): self.entries.append(r)
 
 class Tests(unittest.TestCase):
@@ -22,37 +23,45 @@ class Tests(unittest.TestCase):
         self.patch=patch.object(portal,'STUDENTS',self.csv);self.patch.start();self.addCleanup(self.patch.stop)
         portal.attempts.clear()
         FakePi.entries=[]
+        FakePi.aliases=[]
+        self.client = portal.app.test_client()
+        self.client.environ_base['REMOTE_ADDR'] = '192.168.10.21'
         self.api=patch.object(portal,'PiHole',FakePi);self.api.start();self.addCleanup(self.api.stop)
+    def register(self, domain, ip):
+        student = portal.identify(self.client.environ_base['REMOTE_ADDR'])
+        portal.change(FakePi(), FakePi.entries, student, domain, ip, '')
+
     def test_valid(self):
         for d in ('steam-abcde123.com','www.contact.luxembourg-abcde123.lu','a-abcde123.net'):
-            portal.register(d,'192.168.10.21')
+            self.register(d,'192.168.10.21')
         self.assertEqual(len(FakePi.entries),3)
     def test_invalid(self):
         for d in ('steam.com','steam-abcde12.com','steam-abcde1234.com','x-abcde123..lu','*.x-abcde123.lu','x-abcde123.lu.evil','x-abcde123.lu/hi'):
-            with self.assertRaises(portal.Rejected):portal.register(d,'192.168.10.21')
-        with self.assertRaises(portal.Rejected):portal.register('x-abcde123.lu','192.168.10.22')
-        with self.assertRaises(portal.Rejected):portal.register('x-zzzzz123.lu','192.168.10.21')
+            with self.assertRaises(portal.Rejected):self.register(d,'192.168.10.21')
+        with self.assertRaises(portal.Rejected):self.register('x-abcde123.lu','192.168.10.22')
+        with self.assertRaises(portal.Rejected):self.register('x-zzzzz123.lu','192.168.10.21')
     def test_conflict(self):
         FakePi.entries=['192.168.10.99 x-abcde123.lu']
-        with self.assertRaises(portal.Rejected):portal.register('x-abcde123.lu','192.168.10.21')
+        with self.assertRaises(portal.Rejected):self.register('x-abcde123.lu','192.168.10.21')
     def test_gui_deletion_allows_reregistration(self):
-        portal.register('x-abcde123.lu','192.168.10.21')
+        self.register('x-abcde123.lu','192.168.10.21')
         FakePi.entries.clear()
-        portal.register('x-abcde123.lu','192.168.10.21')
+        self.register('x-abcde123.lu','192.168.10.21')
         self.assertEqual(len(FakePi.entries),1)
     def test_csv_changes_apply_immediately(self):
         self.csv.write_text('iam,ip_address\nabcde123,192.168.10.25\n')
-        with self.assertRaises(portal.Rejected): portal.register('x-abcde123.lu','192.168.10.21')
-        portal.register('x-abcde123.lu','192.168.10.25')
+        self.assertEqual(self.client.get('/').status_code, 403)
+        self.client.environ_base['REMOTE_ADDR'] = '192.168.10.25'
+        self.register('x-abcde123.lu','192.168.10.25')
     def test_frontend_assets(self):
-        c = portal.app.test_client()
+        c = self.client
         page = c.get('/')
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'/static/style.css', page.data)
         self.assertIn(b'/static/form.js', page.data)
         self.assertNotIn(b'bootstrap', page.data)
-        self.assertIn(b"style-src 'self'", page.headers['Content-Security-Policy'])
-        self.assertIn(b"script-src 'self'", page.headers['Content-Security-Policy'])
+        self.assertIn("style-src 'self'", page.headers['Content-Security-Policy'])
+        self.assertIn("script-src 'self'", page.headers['Content-Security-Policy'])
         self.assertNotIn(b'placeholder=', page.data)
         self.assertNotIn(b'bruli123', page.data)
         self.assertNotIn(b'aria-invalid=', page.data)
@@ -64,7 +73,7 @@ class Tests(unittest.TestCase):
 
     def check_error(self, domain, ip, message, field=None, status=400):
         from html import escape
-        page = portal.app.test_client().post('/', data={'domain':domain, 'ip':ip})
+        page = self.client.post('/', data={'domain':domain, 'ip':ip})
         self.assertEqual(page.status_code, status)
         self.assertIn(b'class="feedback error"', page.data)
         self.assertIn(message.replace('&', '&amp;').replace('<','&lt;').replace('>','&gt;').replace("'",'&#39;').encode(), page.data)
@@ -95,11 +104,11 @@ class Tests(unittest.TestCase):
             self.check_error('x-abcde123.lu','192.168.10.21',portal.RATE_ERROR,status=429)
 
     def test_backend_error_preserves_values(self):
-        with patch.object(portal, 'register', side_effect=portal.BackendError('test')):
+        with patch.object(portal, 'change', side_effect=portal.BackendError('test')):
             self.check_error('x-abcde123.lu','192.168.10.21',portal.SERVER_ERROR,status=503)
 
     def test_success_clears_fields(self):
-        page = portal.app.test_client().post('/',data={'domain':'www.x-abcde123.lu','ip':'192.168.10.21'})
+        page = self.client.post('/',data={'domain':'www.x-abcde123.lu','ip':'192.168.10.21'})
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'class="feedback success"',page.data)
         self.assertIn(portal.SUCCESS.encode(),page.data)
@@ -107,8 +116,105 @@ class Tests(unittest.TestCase):
         self.assertEqual(page.data.count(b'value=""'),2)
         self.assertEqual(FakePi.entries,['192.168.10.21 www.x-abcde123.lu'])
     def test_web(self):
-        c=portal.app.test_client();self.assertEqual(c.get('/admin').status_code,404)
+        c=self.client;self.assertEqual(c.get('/admin').status_code,404)
         self.assertEqual(c.post('/',data={'domain':'www.x-abcde123.com','ip':'192.168.10.21'}).status_code,200)
         self.assertEqual(c.post('/',data={'domain':'www.x-abcde123.com','ip':'192.168.10.21'}).status_code,400)
         self.assertEqual(FakePi.entries,['192.168.10.21 www.x-abcde123.com'])
-if __name__=='__main__':unittest.main()
+
+    def ranges(self):
+        self.csv.write_text('iam,ip_start,ip_end\nabcde123,192.168.10.21,192.168.10.23\n'
+                            'fghij456,192.168.10.24,192.168.10.26\n')
+
+    def test_ranges(self):
+        self.ranges()
+        for address in ('21', '22', '23'):
+            self.assertEqual(portal.identify('192.168.10.' + address).iam, 'abcde123')
+        self.assertEqual(portal.identify('192.168.10.24').iam, 'fghij456')
+        for row in ('fghij456,192.168.10.23,192.168.10.28', 'fghij456,192.168.10.29,192.168.10.28',
+                    'abcde123,192.168.10.24,192.168.10.25', 'fghij456,,192.168.10.26'):
+            self.ranges()
+            self.csv.write_text(self.csv.read_text().split('fghij456')[0] + row)
+            with self.assertRaises(portal.BackendError):
+                portal.student_assignments()
+
+    def test_registration_from_another_assigned_machine(self):
+        self.ranges()
+        self.client.environ_base['REMOTE_ADDR'] = '192.168.10.23'
+        self.check_error('site-fghij456.lu', '192.168.10.24', portal.IAM_ERROR, 'domain')
+        self.check_error('site-abcde123.lu', '192.168.10.24', portal.ASSIGNMENT_ERROR, 'ip')
+        response = self.client.post('/', data=dict(domain='site-abcde123.lu', ip='192.168.10.21'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(FakePi.entries, ['192.168.10.21 site-abcde123.lu'])
+        FakePi.entries.clear()
+        self.assertNotIn(b'site-abcde123.lu', self.client.get('/').data)
+
+    def test_outside_network(self):
+        self.ranges()
+        self.client.environ_base['REMOTE_ADDR'] = '192.168.10.30'
+        for method in (self.client.get, self.client.post):
+            response = method('/', headers={'X-Forwarded-For': '192.168.10.21'})
+            self.assertEqual(response.status_code, 403)
+            self.assertIn(b'from a machine', response.data)
+            self.assertNotIn(b'<form', response.data)
+        self.assertEqual(FakePi.entries, [])
+
+    def test_management(self):
+        self.ranges()
+        original = '192.168.10.23 teacher-abcde123.lu'
+        hidden = ['192.168.10.24 other-fghij456.lu', '192.168.10.25 shared-abcde123.lu',
+                  '192.168.10.21 other-fghij456.lu', '192.168.10.21 grouped-abcde123.lu alias.lu']
+        FakePi.entries = hidden + [original]
+        page = self.client.get('/')
+        self.assertIn(original.encode(), page.data)
+        for record in hidden:
+            self.assertNotIn(record.split()[1].encode(), page.data)
+            portal.attempts.clear()
+            for action in ('save', 'delete'):
+                response = self.client.post('/', data=dict(action=action, original=record,
+                                                           domain='new-abcde123.lu', ip='192.168.10.22'))
+                self.assertEqual(response.status_code, 400)
+        edit = self.client.post('/', data=dict(action='edit', original=original))
+        self.assertIn(b'value="teacher-abcde123.lu"', edit.data)
+        self.assertIn(b'Save changes', edit.data)
+        for domain, ip in [('new-fghij456.lu','192.168.10.22'), ('new-abcde123.lu','192.168.10.24'),
+                           ('shared-abcde123.lu','192.168.10.22')]:
+            result = self.client.post('/', data=dict(action='save', original=original, domain=domain, ip=ip))
+            self.assertEqual(result.status_code, 400)
+            self.assertIn(b'Save changes', result.data)
+        self.assertEqual(FakePi.entries, hidden + [original])
+        saved = self.client.post('/', data=dict(action='save', original=original,
+                                                domain='new-abcde123.lu', ip='192.168.10.22'))
+        self.assertEqual(saved.status_code, 200)
+        new = '192.168.10.22 new-abcde123.lu'
+        self.assertEqual(FakePi.entries, hidden + [new])
+        self.assertEqual(self.client.post('/', data=dict(action='delete', original=original)).status_code, 400)
+        confirm = self.client.post('/', data=dict(action='confirm', original=new))
+        self.assertIn(b'Confirm deletion', confirm.data)
+        self.assertIn(new, FakePi.entries)
+        self.assertEqual(self.client.post('/', data=dict(action='delete', original=new)).status_code, 200)
+        self.assertEqual(FakePi.entries, hidden)
+
+    def test_ip_only_change_and_rollback(self):
+        self.ranges()
+        original = '192.168.10.21 x-abcde123.lu'
+        FakePi.entries = [original]
+        data = dict(action='save', original=original, domain='x-abcde123.lu', ip='192.168.10.23')
+        def fail_original(record):
+            if record == original:
+                raise portal.BackendError()
+            FakePi.entries.remove(record)
+
+        with patch.object(FakePi, 'remove', side_effect=fail_original) as remove:
+            self.assertEqual(self.client.post('/', data=data).status_code, 503)
+            remove.assert_called_with('192.168.10.23 x-abcde123.lu')
+        self.assertEqual(FakePi.entries, [original])
+        self.assertEqual(self.client.post('/', data=data).status_code, 200)
+        self.assertEqual(FakePi.entries, ['192.168.10.23 x-abcde123.lu'])
+
+    def test_cname_conflict(self):
+        FakePi.aliases = ['X-abcde123.lu.,example.org']
+        self.check_error('x-abcde123.lu', '192.168.10.21', portal.DUPLICATE_ERROR, 'domain')
+
+
+if __name__ == '__main__':
+    unittest.main()

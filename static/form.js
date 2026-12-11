@@ -1,15 +1,19 @@
 'use strict';
-const form = document.querySelector('form');
-const submit = form.querySelector('button[type="submit"]');
-form.addEventListener('submit', (event) => {
-    if (submit.disabled) {
-        event.preventDefault();
-        return;
-    }
-    submit.disabled = true;
-    submit.textContent = 'Submitting…';
-});
+
+for (const form of document.forms) {
+    form.addEventListener('submit', (event) => {
+        if (form.dataset.busy) {
+            event.preventDefault();
+            return;
+        }
+        // Keep the submitter enabled so its action is included in the POST.
+        form.dataset.busy = 'true';
+        form.setAttribute('aria-busy', 'true');
+    });
+}
 window.addEventListener('pageshow', () => {
-    submit.disabled = false;
-    submit.textContent = 'Submit';
+    for (const form of document.forms) {
+        delete form.dataset.busy;
+        form.removeAttribute('aria-busy');
+    }
 });

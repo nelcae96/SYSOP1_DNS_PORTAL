@@ -1,6 +1,8 @@
 import csv
 import ipaddress
 import json
+from dataclasses import dataclass
+from ipaddress import IPv4Address
 import logging
 import os
 import re
@@ -64,24 +66,70 @@ def ipv4(value):
     try: return str(ipaddress.IPv4Address(value.strip()))
     except ValueError: raise Rejected(IP_ERROR, 'ip') from None
 
+@dataclass(frozen=True)
+class Student:
+    iam: str
+    start: IPv4Address
+    end: IPv4Address
+
+    def contains(self, ip):
+        return self.start <= IPv4Address(ip) <= self.end
+
+    def validate(self, domain, ip):
+        domain, ip, iam = parse(domain, ip)
+        if iam != self.iam:
+            raise Rejected(IAM_ERROR, 'domain')
+        if not self.contains(ip):
+            raise Rejected(ASSIGNMENT_ERROR, 'ip')
+        return domain, ip
+
+    def entries(self, hosts):
+        entries = {}
+        for record in hosts:
+            parts = record.split()
+            if len(parts) != 2:
+                continue
+            ip, domain = parts
+            try:
+                entries[record] = self.validate(domain.removesuffix('.'), ip)
+            except Rejected:
+                continue
+        return entries
+
+
 def student_assignments():
-    assignments = {}
-    used_ips = set()
+    students = {}
     try:
         with STUDENTS.open(encoding='utf-8-sig', newline='') as f:
-            reader = csv.DictReader(f)
-            if reader.fieldnames != ['iam', 'ip_address']:
-                raise ValueError('Expected iam,ip_address header')
+            reader = csv.DictReader(f, strict=True)
+            legacy = reader.fieldnames == ['iam', 'ip_address']
+            if not legacy and reader.fieldnames != ['iam', 'ip_start', 'ip_end']:
+                raise ValueError('Expected iam,ip_start,ip_end header')
             for row in reader:
                 iam = row['iam'].strip().lower()
-                ip = ipv4(row['ip_address'])
-                if not IAM.fullmatch(iam) or iam in assignments or ip in used_ips or None in row:
+                if not IAM.fullmatch(iam) or iam in students or None in row:
                     raise ValueError('Invalid or duplicate student assignment')
-                assignments[iam] = ip
-                used_ips.add(ip)
-    except (OSError, ValueError, Rejected, AttributeError, csv.Error) as e:
+                start = IPv4Address(row['ip_address' if legacy else 'ip_start'].strip())
+                end = start if legacy else IPv4Address(row['ip_end'].strip())
+                if end < start:
+                    raise ValueError('Reversed IP range')
+                students[iam] = Student(iam, start, end)
+        ordered = sorted(students.values(), key=lambda student: student.start)
+        for previous, current in zip(ordered, ordered[1:]):
+            if previous.end >= current.start:
+                raise ValueError('Overlapping IP ranges')
+    except (OSError, ValueError, AttributeError, csv.Error) as e:
         raise BackendError('Invalid student CSV') from e
-    return assignments
+    return ordered
+
+
+def identify(client):
+    try:
+        address = IPv4Address(client)
+    except ValueError:
+        return None
+    return next((student for student in student_assignments() if student.contains(address)), None)
+
 
 class PiHole:
     def __init__(self, password=None):
@@ -121,38 +169,58 @@ class PiHole:
         if not isinstance(values,list) or not all(isinstance(x,str) for x in values): raise BackendError('Unexpected Pi-hole response')
         return values
     def hosts(self): return self.config('hosts')
-    def conflicts(self, domain):
-        return [s for s in self.hosts() if domain in [x.rstrip('.').lower() for x in s.split()[1:]]] + [s for s in self.config('cnameRecords') if s.split(',')[0].strip().rstrip('.').lower()==domain]
-    def add(self, entry): self.call('PUT','/config/dns/hosts/'+quote(entry,safe=''))
+    def add(self, entry):
+        self.call('PUT', '/config/dns/hosts/' + quote(entry, safe=''))
 
-def register(domain, ip):
-    domain, ip, iam = parse(domain, ip)
-    # One Gunicorn worker; serialize portal writes across its threads.
-    with mutation_lock:
-        assigned = student_assignments().get(iam)
-        if assigned is None:
-            raise Rejected(IAM_ERROR, 'domain')
-        if assigned != ip:
-            raise Rejected(ASSIGNMENT_ERROR, 'ip')
-        with PiHole() as p:
-            conflicts = p.conflicts(domain)
-            if conflicts:
-                # Host entries begin with an IP; CNAME entries do not.
-                for record in conflicts:
-                    parts = record.split()
-                    if len(parts) < 2:
-                        continue
-                    try:
-                        existing_ip = ipaddress.ip_address(parts[0])
-                    except ValueError:
-                        continue
-                    if str(existing_ip) != ip:
-                        raise Rejected(CONFLICT_ERROR, 'domain')
-                raise Rejected(DUPLICATE_ERROR, 'domain')
-            p.add(f'{ip} {domain}')
-            if f'{ip} {domain}' not in p.hosts():
-                raise BackendError('DNS record not confirmed')
-    return SUCCESS
+    def remove(self, entry):
+        self.call('DELETE', '/config/dns/hosts/' + quote(entry, safe=''))
+
+
+def check_conflicts(api, hosts, domain, ip, original):
+    duplicate = False
+    for record in hosts:
+        if record == original:
+            continue
+        parts = record.split()
+        if domain in [name.rstrip('.').lower() for name in parts[1:]]:
+            if parts[0] != ip:
+                raise Rejected(CONFLICT_ERROR, 'domain')
+            duplicate = True
+    if duplicate or any(alias.split(',')[0].strip().rstrip('.').lower() == domain
+                        for alias in api.config('cnameRecords')):
+        raise Rejected(DUPLICATE_ERROR, 'domain')
+
+
+def change(api, hosts, student, domain, ip, original):
+    missing = [name for name, value in (('domain', domain), ('ip', ip)) if not value.strip()]
+    if missing:
+        raise Rejected(EMPTY_ERROR, *missing)
+    domain, ip = student.validate(domain, ip)
+    check_conflicts(api, hosts, domain, ip, original)
+    replacement = f'{ip} {domain}'
+    if original == replacement:
+        return hosts
+
+    # Add first so a rejected replacement cannot lose the existing entry.
+    api.add(replacement)
+    updated = api.hosts()
+    if replacement not in updated:
+        raise BackendError('DNS record not confirmed')
+    if original:
+        try:
+            api.remove(original)
+        except BackendError:
+            # A timeout may have happened after the deletion succeeded.
+            if original in api.hosts():
+                api.remove(replacement)
+                raise
+        updated = api.hosts()
+        if original in updated:
+            api.remove(replacement)
+            raise BackendError('Old DNS record still present')
+        if replacement not in updated:
+            raise BackendError('Replacement missing')
+    return updated
 
 
 def audit(client, domain, ip, result):
@@ -180,36 +248,77 @@ def headers(response):
 
 @app.route('/', methods=['GET', 'POST'])
 def index():
+    client = request.remote_addr or 'unknown'
+    try:
+        student = identify(client)
+    except BackendError:
+        logging.exception('Cannot load assignments')
+        return render_template('index.html', blocked=SERVER_ERROR), 503
+    if student is None:
+        return render_template('index.html', blocked=(
+            'Open the DNS portal from a machine using one of your assigned IP addresses.')), 403
+
+    form = request.form
+    action = form.get('action', 'register')
+    domain, ip = form.get('domain', ''), form.get('ip', '')
+    original = form.get('original', '')
+    mode = 'edit' if action == 'save' else 'register'
     message, kind, status = '', '', 200
-    domain, ip = '', ''
     fields = ()
-    if request.method == 'POST':
-        domain = request.form.get('domain', '')
-        ip = request.form.get('ip', '')
-        client = request.remote_addr or 'unknown'
-        try:
+    entries = {}
+    post = request.method == 'POST'
+    try:
+        if post:
             if request.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site'):
                 raise Rejected('Invalid request.')
+            if request.origin and request.origin != request.host_url.rstrip('/'):
+                raise Rejected('Invalid request.')
             if not allowed(client):
-                logging.warning('Rate limit: %s', client)
-                message, kind, status = RATE_ERROR, 'error', 429
-            else:
-                missing = tuple(name for name, value in (('domain', domain), ('ip', ip)) if not value.strip())
-                if missing:
-                    raise Rejected(EMPTY_ERROR, *missing)
-                message = register(domain, ip)
-                kind = 'success'
-        except Rejected as e:
-            message, kind, status, fields = str(e), 'error', 400, e.fields
-        except Exception:
-            logging.exception('Registration failed')
-            message, kind, status = SERVER_ERROR, 'error', 503
-        try:
-            audit(client, domain, ip, message)
-        except Exception:
-            logging.exception('Audit failed')
-        if kind == 'success':
-            domain, ip = '', ''
-    return render_template('index.html', message=message, kind=kind,
-                           domain=domain, ip=ip, fields=fields,
-                           success_detail=SUCCESS_DETAIL), status
+                return render_template('index.html', domain=domain, ip=ip, mode=mode, original=original,
+                                       message=RATE_ERROR, kind='error', entries={}), 429
+        # The service runs one worker. Keep the read/check/write sequence together.
+        with mutation_lock, PiHole() as api:
+            hosts = api.hosts()
+            entries = student.entries(hosts)
+            if post:
+                if action not in ('register', 'edit', 'save', 'confirm', 'delete'):
+                    raise Rejected('Invalid request.')
+                if action != 'register':
+                    if original not in entries:
+                        mode = 'register'
+                        raise Rejected('This DNS entry is no longer available. Refresh the page.')
+                    mode = 'edit' if action in ('edit', 'save') else 'confirm'
+                else:
+                    original = ''
+                if action in ('edit', 'confirm'):
+                    domain, ip = entries[original]
+                else:
+                    if action == 'delete':
+                        domain, ip = entries[original]
+                        api.remove(original)
+                        hosts = api.hosts()
+                        if original in hosts:
+                            raise BackendError('Deletion not confirmed')
+                        message = 'DNS entry successfully deleted.'
+                    else:
+                        hosts = change(api, hosts, student, domain, ip, original)
+                        message = SUCCESS if action == 'register' else 'DNS entry successfully updated.'
+                    entries = student.entries(hosts)
+                    kind, mode = 'success', 'register'
+                    domain, ip = '', ''
+    except Rejected as e:
+        message, kind, status, fields = str(e), 'error', 400, e.fields
+    except Exception:
+        logging.exception('DNS operation failed')
+        message = SERVER_ERROR if action == 'register' else 'DNS operation failed. Refresh the page to check your entries.'
+        kind, status = 'error', 503
+        entries = {}
+        if mode == 'confirm':
+            mode, domain, ip = 'register', '', ''
+        if not post:
+            return render_template('index.html', blocked=message), status
+    if post:
+        audit(client, form.get('domain', '') or original, form.get('ip', ''), message or action)
+    return render_template('index.html', message=message, kind=kind, mode=mode,
+                           original=original, entries=entries, domain=domain, ip=ip,
+                           fields=fields, success_detail=SUCCESS_DETAIL if message == SUCCESS else ''), status
