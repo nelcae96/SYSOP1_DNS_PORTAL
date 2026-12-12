@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import requests
-from flask import Flask, request, render_template
+from flask import Flask, flash, get_flashed_messages, redirect, render_template, request, url_for
 
 config_path = Path('/etc/sysop1-dns/config.json')
 if config_path.exists():
@@ -207,28 +207,55 @@ def change(api, hosts, student, domain, ip, original):
     check_conflicts(api, hosts, domain, ip, original)
     replacement = f'{ip} {domain}'
     if original == replacement:
-        return hosts
+        return
 
-    # Add first so a rejected replacement cannot lose the existing entry.
-    api.add(replacement)
-    updated = api.hosts()
-    if replacement not in updated:
-        raise BackendError('DNS record not confirmed')
-    if original:
-        try:
-            api.remove(original)
-        except BackendError:
-            # A timeout may have happened after the deletion succeeded.
-            if original in api.hosts():
-                api.remove(replacement)
-                raise
+    if not original:
+        api.add(replacement)
+        if replacement not in api.hosts():
+            raise BackendError('DNS record not confirmed')
+        return
+
+    # Keep the original until the replacement has been confirmed.
+    try:
+        api.add(replacement)
+    except PiHoleHTTPError:
+        # A rejected PUT may belong to a concurrent teacher change.
+        raise
+    except BackendError:
+        rollback_edit(api, original, replacement)
+        raise
+
+    try:
+        if replacement not in api.hosts():
+            raise BackendError('Replacement not confirmed')
+        api.remove(original)
         updated = api.hosts()
-        if original in updated:
-            api.remove(replacement)
-            raise BackendError('Old DNS record still present')
-        if replacement not in updated:
-            raise BackendError('Replacement missing')
-    return updated
+        if original in updated or replacement not in updated:
+            raise BackendError('Edit not confirmed')
+    except BackendError:
+        if rollback_edit(api, original, replacement):
+            raise
+
+
+def rollback_edit(api, original, replacement):
+    """Return False if a lost response hid a successful edit."""
+    for attempt in range(3):
+        try:
+            current = api.hosts()
+            if original not in current:
+                if replacement in current:
+                    return False
+                raise BackendError('Neither DNS record found')
+            if replacement in current:
+                api.remove(replacement)
+                if replacement in api.hosts():
+                    raise BackendError('Rollback not confirmed')
+            return True
+        except BackendError:
+            if attempt == 2:
+                logging.exception('Unable to verify DNS edit recovery')
+                raise
+            time.sleep(0.25)
 
 
 def audit(client, domain, ip, result):
@@ -246,7 +273,9 @@ def allowed(client):
         return True
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH']=4096
+# The single Gunicorn worker signs one-time feedback for the redirect after a write.
+app.config.update(MAX_CONTENT_LENGTH=4096, SECRET_KEY=os.urandom(32),
+                  SESSION_COOKIE_NAME='sysop1_feedback', SESSION_COOKIE_SAMESITE='Lax')
 
 
 @app.after_request
@@ -281,7 +310,7 @@ def index():
                 raise Rejected('Invalid request.')
             if request.origin and request.origin != request.host_url.rstrip('/'):
                 raise Rejected('Invalid request.')
-            if not allowed(client):
+            if action not in ('edit', 'confirm') and not allowed(client):
                 return render_template('index.html', domain=domain, ip=ip, mode=mode, original=original,
                                        message=RATE_ERROR, kind='error', entries={}), 429
         # The service runs one worker. Keep the read/check/write sequence together.
@@ -309,11 +338,15 @@ def index():
                             raise BackendError('Deletion not confirmed')
                         message = 'DNS entry successfully deleted.'
                     else:
-                        hosts = change(api, hosts, student, domain, ip, original)
+                        change(api, hosts, student, domain, ip, original)
                         message = SUCCESS if action == 'register' else 'DNS entry successfully updated.'
-                    entries = student.entries(hosts)
-                    kind, mode = 'success', 'register'
-                    domain, ip = '', ''
+                    audit(client, domain, ip, message)
+                    flash(message)
+                    return redirect(url_for('index'), code=303)
+            else:
+                messages = get_flashed_messages()
+                if messages:
+                    message, kind = messages[-1], 'success'
     except Rejected as e:
         message, kind, status, fields = str(e), 'error', 400, e.fields
     except Exception:
