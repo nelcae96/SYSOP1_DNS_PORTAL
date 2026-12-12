@@ -162,6 +162,17 @@ class Tests(unittest.TestCase):
             with self.assertRaises(portal.BackendError):
                 portal.student_assignments()
 
+    def test_hyphenated_iam(self):
+        self.csv.write_text('iam,ip_start,ip_end\nAB-CD123,192.168.10.21,192.168.10.23\n')
+        ip = '192.168.10.22'
+        domain = 'www.my-site-ab-cd123.lu'
+        response = self.client.post('/', data=dict(domain=domain, ip=ip))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(domain.encode(), self.client.get('/').data)
+        self.check_error('site-ab-ce123.lu', ip, portal.IAM_ERROR, 'domain')
+        self.check_error('site-ab-cde123.lu', ip, portal.DOMAIN_ERROR, 'domain')
+        self.assertEqual(FakePi.entries, [f'{ip} {domain}'])
+
     def test_registration_from_another_assigned_machine(self):
         self.ranges()
         self.client.environ_base['REMOTE_ADDR'] = '192.168.10.23'

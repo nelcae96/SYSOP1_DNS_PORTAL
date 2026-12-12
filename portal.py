@@ -24,9 +24,9 @@ STUDENTS = Path(__file__).resolve().with_name('students.csv')
 mutation_lock = Lock()
 rate_lock = Lock()
 attempts = deque()
-IAM = re.compile(r'[a-z]{5}[0-9]{3}')
+IAM = re.compile(r'[a-z-]{5}[0-9]{3}')
 LABEL = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
-MAIN = re.compile(r'[a-z0-9][a-z0-9-]*-([a-z]{5}[0-9]{3})')
+MAIN = re.compile(rf'[a-z0-9][a-z0-9-]*-({IAM.pattern})')
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
 
 DOMAIN_ERROR = 'Invalid domain name. Your domain name must follow the pattern domainname-<iam>.extension (e.g. www.luxembourg-bruli123.lu). Replace <iam> with your own IAM.'

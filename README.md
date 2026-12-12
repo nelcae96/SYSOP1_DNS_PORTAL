@@ -42,6 +42,8 @@ abcde123,192.168.10.21,192.168.10.23
 fghij456,192.168.10.24,192.168.10.26
 ```
 
+Enter each IAM exactly as issued, including hyphens. The portal accepts five letters or hyphens followed by three digits (e.g. `ab-cd123`).
+
 Assign one inclusive IPv4 range per IAM. For a single address, use the same start and end. Invalid or overlapping ranges and duplicate IAMs block access until corrected.
 
 Existing `iam,ip_address` files work as single-address ranges. To expand them, update the header and every row together.
