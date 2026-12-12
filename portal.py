@@ -145,7 +145,10 @@ class PiHole:
     def __enter__(self):
         try:
             try:
-                data = self.call('POST', '/auth', json={'password': self.password})
+                if self.password:
+                    data = self.call('POST', '/auth', json={'password': self.password})
+                else:
+                    data = self.call('GET', '/auth')
             except PiHoleHTTPError as e:
                 if e.status == 401:
                     raise AuthenticationError('Pi-hole rejected the password') from None
@@ -153,6 +156,9 @@ class PiHole:
             session = data['session']
             if not session['valid']:
                 raise AuthenticationError('Pi-hole rejected the password')
+            # Pi-hole reports a valid, non-expiring session without a SID when auth is off.
+            if not self.password and session['sid'] is None and session.get('validity') == -1:
+                return self
             if not session['sid']:
                 raise BackendError('Pi-hole did not return a session ID')
             self.http.headers['X-FTL-SID'] = session['sid']
@@ -160,7 +166,9 @@ class PiHole:
         except Exception:
             self.http.close(); raise
     def __exit__(self,*args):
-        try: self.call('DELETE','/auth')
+        try:
+            if 'X-FTL-SID' in self.http.headers:
+                self.call('DELETE', '/auth')
         except BackendError: logging.warning('Pi-hole session logout failed')
         finally: self.http.close()
     def config(self, key):

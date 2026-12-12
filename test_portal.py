@@ -3,6 +3,31 @@ from pathlib import Path
 from unittest.mock import patch
 import portal
 
+class PiHoleAuthTests(unittest.TestCase):
+    def test_passwordless(self):
+        api = portal.PiHole(password='')
+        session = dict(valid=True, sid=None, validity=-1)
+        with patch.object(api, 'call', return_value={'session': session}) as call:
+            with api:
+                self.assertNotIn('X-FTL-SID', api.http.headers)
+            call.assert_called_once_with('GET', '/auth')
+
+    def test_password_required(self):
+        api = portal.PiHole(password='')
+        with patch.object(api, 'call', side_effect=portal.PiHoleHTTPError(401, 'GET', '/auth')):
+            with self.assertRaises(portal.AuthenticationError):
+                with api:
+                    self.fail('Protected API accepted an empty password')
+
+    def test_password_session(self):
+        api = portal.PiHole(password='example')
+        with patch.object(api, 'call', return_value={'session': dict(valid=True, sid='test')}) as call:
+            with api:
+                call.assert_called_once_with('POST', '/auth', json={'password': 'example'})
+                self.assertEqual(api.http.headers['X-FTL-SID'], 'test')
+            call.assert_called_with('DELETE', '/auth')
+
+
 class LayoutTests(unittest.TestCase):
     def test_csv_beside_portal(self):
         self.assertEqual(portal.STUDENTS, Path(portal.__file__).resolve().with_name("students.csv"))

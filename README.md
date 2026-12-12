@@ -22,7 +22,7 @@ cd /opt/sysop1-dns
 sudo bash install.sh
 ```
 
-When prompted for the Pi-hole web interface password, enter the password you normally use to log into Pi-hole (with two-factor authentication disabled).
+The installer detects passwordless Pi-hole installations automatically. When prompted for the Pi-hole web interface password, enter the password you normally use to log into Pi-hole (with two-factor authentication disabled).
 
 Password input is hidden. If the password is incorrect, the installer asks again. Press `Ctrl+C` to cancel.
 

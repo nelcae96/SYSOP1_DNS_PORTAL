@@ -45,10 +45,13 @@ except (OSError, ValueError, KeyError, TypeError):
     sys.exit('Unable to read the stored Pi-hole password. Check /etc/sysop1-dns/config.json and rerun install.sh.')
 
 stored = password is not None
+# Check for passwordless access before prompting on a new installation.
+if not stored:
+    password = ''
 while True:
     if password is None:
         print('Enter the password you normally use to log into the Pi-hole web interface.', flush=True)
-        print('The password is required to register DNS entries. Input is hidden while typing.', flush=True)
+        print('Press Enter if no password is set. Input is hidden while typing.', flush=True)
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter('error', getpass.GetPassWarning)
@@ -60,6 +63,10 @@ while True:
             p.hosts()
             p.config('cnameRecords')
     except AuthenticationError:
+        if password == '':
+            stored = False
+            password = None
+            continue
         if stored:
             print('The saved Pi-hole password was rejected. Please enter it again.', file=sys.stderr)
         else:
@@ -91,7 +98,7 @@ if not stored:
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
-print('Pi-hole password accepted. API check passed.')
+print('Pi-hole password accepted. API check passed.' if password else 'Pi-hole API check passed without a password.')
 PY
 chown root:sysopdns /etc/sysop1-dns /etc/sysop1-dns/config.json
 chmod 750 /etc/sysop1-dns
