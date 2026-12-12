@@ -44,10 +44,9 @@ try:
 except (OSError, ValueError, KeyError, TypeError):
     sys.exit('Unable to read the stored Pi-hole password. Check /etc/sysop1-dns/config.json and rerun install.sh.')
 
-stored = password is not None
-# Check for passwordless access before prompting on a new installation.
-if not stored:
-    password = ''
+saved_password = password
+# Pi-hole may have switched to passwordless access since the last install.
+password = ''
 while True:
     if password is None:
         print('Enter the password you normally use to log into the Pi-hole web interface.', flush=True)
@@ -64,14 +63,12 @@ while True:
             p.config('cnameRecords')
     except AuthenticationError:
         if password == '':
-            stored = False
-            password = None
+            password = saved_password or None
             continue
-        if stored:
+        if password == saved_password:
             print('The saved Pi-hole password was rejected. Please enter it again.', file=sys.stderr)
         else:
             print('Incorrect Pi-hole password. Please try again.', file=sys.stderr)
-        stored = False
         password = None
         try:
             time.sleep(2)  # Avoid the short cooldown after a failed Pi-hole login.
@@ -88,7 +85,7 @@ while True:
         sys.exit('\nInstallation cancelled. Run install.sh again to continue.')
     break
 
-if not stored:
+if password != saved_password:
     # Write atomically, with restrictive permissions, only after successful validation.
     fd, temporary = tempfile.mkstemp(prefix='.config-', dir=path.parent)
     try:
