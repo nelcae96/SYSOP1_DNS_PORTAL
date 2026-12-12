@@ -148,6 +148,21 @@ class Tests(unittest.TestCase):
         FakePi.entries.clear()
         self.assertNotIn(b'site-abcde123.lu', self.client.get('/').data)
 
+    def test_browser_form_origin(self):
+        origin = 'http://192.168.10.1:8080'
+        page = self.client.get('/', base_url=origin)
+        # no-referrer makes browsers send Origin: null on form POSTs.
+        self.assertEqual(page.headers['Referrer-Policy'], 'same-origin')
+        data = dict(domain='site-abcde123.lu', ip='192.168.10.21')
+        for other in ('null', 'http://192.168.10.1:8081'):
+            rejected = self.client.post('/', base_url=origin, headers={'Origin': other}, data=data)
+            self.assertEqual(rejected.status_code, 400)
+            self.assertIn(b'Invalid request.', rejected.data)
+        self.assertEqual(FakePi.entries, [])
+        accepted = self.client.post('/', base_url=origin, headers={'Origin': origin}, data=data)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(FakePi.entries, ['192.168.10.21 site-abcde123.lu'])
+
     def test_outside_network(self):
         self.ranges()
         self.client.environ_base['REMOTE_ADDR'] = '192.168.10.30'
